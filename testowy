@@ -1,0 +1,1776 @@
+ (cd "$(git rev-parse --show-toplevel)" && git apply --3way <<'EOF' 
+diff --git a/README.md b/README.md
+index e714b2a19d90ba414e60d18fcd644793bb2ccf8e..36be9d7cb1ab20b84d83cbb9814e8f3646c1eca8 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,29 @@
+-# newskoscian
+\ No newline at end of file
++# Advanced Business Directory for Joomla 5
++
++This repository contains `com_businessdirectory`, an advanced company catalog component for Joomla! 5.4.
++
++## Highlights
++
++- Modern MVC architecture for both administrator and site applications.
++- Company management with categories, tags, featured flag, contact details, location metadata, and structured data settings.
++- Front-end directory with filtering, featured highlighting, and responsive cards.
++- Company detail page with map-ready location fields, contact sidebar, and optional review submissions.
++- Review handling with transactional storage and automatic rating aggregation.
++- Configurable component options for map provider, default country, and review enablement.
++- Multilingual-ready language strings and configurable permissions.
++
++## Structure
++
++```
++admin/  – Administrator application (controllers, models, views, forms, SQL).
++site/   – Front-end application (controllers, models, views, language).
++media/  – Public assets installed into `media/com_businessdirectory`.
++```
++
++## Installation
++
++1. Zip the repository contents (ensuring `com_businessdirectory.xml` is at the archive root).
++2. Install the zip through the Joomla! Extension Manager.
++3. Configure the component via **Components → Business Directory → Options**.
++
++After installation you can manage companies under **Components → Business Directory → Companies** and publish the directory menu item pointing to the `Companies` view for the front-end listing.
+\ No newline at end of file
+diff --git a/admin/access.xml b/admin/access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d764b02c5d7cf61ad481c83075dcef3023f7ad2
+--- /dev/null
++++ b/admin/access.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<access component="com_businessdirectory">
++    <section name="component">
++        <action name="core.admin" title="JACTION_ADMIN" description="JACTION_ADMIN_COMPONENT_DESC" />
++        <action name="core.manage" title="JACTION_MANAGE" description="JACTION_MANAGE_COMPONENT_DESC" default="true" />
++        <action name="core.create" title="JACTION_CREATE" description="JACTION_CREATE_DESC" />
++        <action name="core.delete" title="JACTION_DELETE" description="JACTION_DELETE_DESC" />
++        <action name="core.edit" title="JACTION_EDIT" description="JACTION_EDIT_DESC" />
++        <action name="core.edit.state" title="JACTION_EDITSTATE" description="JACTION_EDITSTATE_DESC" />
++        <action name="core.edit.own" title="JACTION_EDITOWN" description="JACTION_EDITOWN_DESC" />
++    </section>
++</access>
+diff --git a/admin/businessdirectory.php b/admin/businessdirectory.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..d55ed7848583b6f2fce6fb169b21432d3c9c5127
+--- /dev/null
++++ b/admin/businessdirectory.php
+@@ -0,0 +1,19 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\Dispatcher\Dispatcher;
++use Joomla\CMS\Factory;
++use Joomla\CMS\Language\Text;
++
++if (!Factory::getApplication()->getIdentity()->authorise('core.manage', 'com_businessdirectory')) {
++    throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
++}
++
++/** @var Dispatcher $dispatcher */
++$dispatcher = Dispatcher::getInstance('com_businessdirectory');
++$dispatcher->dispatch();
+diff --git a/admin/config.xml b/admin/config.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3368ea6ed598319615283774ef418d224e305e59
+--- /dev/null
++++ b/admin/config.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<config>
++    <fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
++        <field
++            name="rules"
++            type="rules"
++            component="com_businessdirectory"
++            section="component"
++            validate="rules"
++            label="JCONFIG_PERMISSIONS_LABEL"
++            filter="rules"
++        />
++    </fieldset>
++</config>
+diff --git a/admin/forms/company.xml b/admin/forms/company.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..de49dfe79be7787d33c68b059319069c19f23dc7
+--- /dev/null
++++ b/admin/forms/company.xml
+@@ -0,0 +1,59 @@
++<?xml version="1.0" encoding="utf-8"?>
++<form>
++    <fieldset name="details" label="COM_BUSINESSDIRECTORY_FIELDSET_DETAILS">
++        <field name="id" type="hidden" />
++        <field name="name" type="text" label="COM_BUSINESSDIRECTORY_FIELD_NAME" required="true" />
++        <field name="alias" type="text" label="COM_BUSINESSDIRECTORY_FIELD_ALIAS" />
++        <field name="introtext" type="editor" label="COM_BUSINESSDIRECTORY_FIELD_INTROTEXT" buttons="true" filter="safehtml" />
++        <field name="description" type="editor" label="COM_BUSINESSDIRECTORY_FIELD_DESCRIPTION" buttons="true" filter="safehtml" />
++        <field name="catid" type="category" label="JCATEGORY" required="true" extension="com_businessdirectory" />
++        <field name="featured" type="radio" label="JFEATURED" class="btn-group btn-group-yesno" default="0">
++            <option value="1">JYES</option>
++            <option value="0">JNO</option>
++        </field>
++        <field name="tags" type="tag" multiple="true" label="JTAG" description="JTAG_DESC" />
++    </fieldset>
++
++    <fieldset name="contact" label="COM_BUSINESSDIRECTORY_FIELDSET_CONTACT">
++        <field name="contact_email" type="email" label="JGLOBAL_EMAIL" validate="email" />
++        <field name="contact_phone" type="text" label="COM_BUSINESSDIRECTORY_FIELD_PHONE" />
++        <field name="website" type="url" label="COM_BUSINESSDIRECTORY_FIELD_WEBSITE" />
++    </fieldset>
++
++    <fieldset name="location" label="COM_BUSINESSDIRECTORY_FIELDSET_LOCATION">
++        <field name="address" type="text" label="COM_BUSINESSDIRECTORY_FIELD_ADDRESS" />
++        <field name="postal_code" type="text" label="COM_BUSINESSDIRECTORY_FIELD_POSTAL_CODE" />
++        <field name="city" type="text" label="COM_BUSINESSDIRECTORY_FIELD_CITY" />
++        <field name="country" type="text" label="COM_BUSINESSDIRECTORY_FIELD_COUNTRY" />
++        <field name="latitude" type="text" label="COM_BUSINESSDIRECTORY_FIELD_LATITUDE" />
++        <field name="longitude" type="text" label="COM_BUSINESSDIRECTORY_FIELD_LONGITUDE" />
++    </fieldset>
++
++    <fieldset name="media" label="COM_BUSINESSDIRECTORY_FIELDSET_MEDIA">
++        <field name="logo" type="media" label="COM_BUSINESSDIRECTORY_FIELD_LOGO" directory="images" />
++    </fieldset>
++
++    <fieldset name="publishing" label="JGLOBAL_FIELDSET_PUBLISHING">
++        <field name="state" type="list" label="JSTATUS" default="1">
++            <option value="1">JPUBLISHED</option>
++            <option value="0">JUNPUBLISHED</option>
++            <option value="2">JARCHIVED</option>
++            <option value="-2">JTRASHED</option>
++        </field>
++        <field name="created" type="calendar" label="JGLOBAL_CREATED_DATE" />
++        <field name="created_by" type="user" label="JGLOBAL_FIELD_CREATED_BY_LABEL" />
++        <field name="modified" type="calendar" label="JGLOBAL_MODIFIED_DATE" disabled="true" />
++        <field name="modified_by" type="user" label="JGLOBAL_FIELD_MODIFIED_BY_LABEL" readonly="true" />
++    </fieldset>
++
++    <fieldset name="metadata" label="JGLOBAL_FIELDSET_METADATA_OPTIONS">
++        <field name="params[meta_title]" type="text" label="JFIELD_META_TITLE_LABEL" />
++        <field name="params[meta_description]" type="textarea" label="JFIELD_META_DESCRIPTION_LABEL" rows="3" />
++        <field name="params[meta_keywords]" type="textarea" label="JFIELD_META_KEYWORDS_LABEL" rows="2" />
++        <field name="params[schema_type]" type="list" label="COM_BUSINESSDIRECTORY_FIELD_SCHEMA_TYPE">
++            <option value="LocalBusiness">COM_BUSINESSDIRECTORY_OPTION_SCHEMA_LOCALBUSINESS</option>
++            <option value="Store">COM_BUSINESSDIRECTORY_OPTION_SCHEMA_STORE</option>
++            <option value="ProfessionalService">COM_BUSINESSDIRECTORY_OPTION_SCHEMA_PROFESSIONALSERVICE</option>
++        </field>
++    </fieldset>
++</form>
+diff --git a/admin/forms/filter_companies.xml b/admin/forms/filter_companies.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ab4c0ab4789ae1d50c2190db75171cc7cd480ea
+--- /dev/null
++++ b/admin/forms/filter_companies.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<form>
++    <fields name="filter">
++        <field name="search" type="search" label="JSEARCH_FILTER" description="JSEARCH_FILTER_DESC" hint="JSEARCH_FILTER" />
++        <field name="state" type="status" label="JSTATUS" />
++        <field name="category_id" type="category" label="JCATEGORY" extension="com_businessdirectory" />
++    </fields>
++
++    <fields name="list">
++        <field name="fullordering" type="list"
++            label="JGLOBAL_SORT_BY"
++            default="a.name ASC"
++            validate="options">
++            <option value="a.name ASC">JGLOBAL_TITLE_ASC</option>
++            <option value="a.name DESC">JGLOBAL_TITLE_DESC</option>
++            <option value="a.created ASC">JDATE_ASC</option>
++            <option value="a.created DESC">JDATE_DESC</option>
++            <option value="a.state ASC">JSTATUS_ASC</option>
++            <option value="a.state DESC">JSTATUS_DESC</option>
++        </field>
++    </fields>
++</form>
+diff --git a/admin/language/en-GB/en-GB.com_businessdirectory.ini b/admin/language/en-GB/en-GB.com_businessdirectory.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..aaf0b7b466bbe7be1bdcb897611d71d09adec6b6
+--- /dev/null
++++ b/admin/language/en-GB/en-GB.com_businessdirectory.ini
+@@ -0,0 +1,42 @@
++COM_BUSINESSDIRECTORY="Business Directory"
++COM_BUSINESSDIRECTORY_DESC="Advanced directory for showcasing companies and services."
++COM_BUSINESSDIRECTORY_COMPANIES="Companies"
++COM_BUSINESSDIRECTORY_COMPANIES_TITLE="Companies"
++COM_BUSINESSDIRECTORY_COMPANY="Company"
++COM_BUSINESSDIRECTORY_MANAGER_COMPANIES="Business Directory: Companies"
++COM_BUSINESSDIRECTORY_MANAGER_COMPANY_NEW="Business Directory: New Company"
++COM_BUSINESSDIRECTORY_MANAGER_COMPANY_EDIT="Business Directory: Edit Company"
++COM_BUSINESSDIRECTORY_CONFIRM_DELETE="Are you sure you want to delete the selected companies?"
++COM_BUSINESSDIRECTORY_FIELDSET_DETAILS="Company details"
++COM_BUSINESSDIRECTORY_FIELDSET_CONTACT="Contact"
++COM_BUSINESSDIRECTORY_FIELDSET_LOCATION="Location"
++COM_BUSINESSDIRECTORY_FIELDSET_MEDIA="Media"
++COM_BUSINESSDIRECTORY_FIELD_NAME="Name"
++COM_BUSINESSDIRECTORY_FIELD_ALIAS="Alias"
++COM_BUSINESSDIRECTORY_FIELD_INTROTEXT="Introduction"
++COM_BUSINESSDIRECTORY_FIELD_DESCRIPTION="Full description"
++COM_BUSINESSDIRECTORY_FIELD_PHONE="Phone"
++COM_BUSINESSDIRECTORY_FIELD_WEBSITE="Website"
++COM_BUSINESSDIRECTORY_FIELD_ADDRESS="Address"
++COM_BUSINESSDIRECTORY_FIELD_POSTAL_CODE="Postal code"
++COM_BUSINESSDIRECTORY_FIELD_CITY="City"
++COM_BUSINESSDIRECTORY_FIELD_COUNTRY="Country"
++COM_BUSINESSDIRECTORY_FIELD_LATITUDE="Latitude"
++COM_BUSINESSDIRECTORY_FIELD_LONGITUDE="Longitude"
++COM_BUSINESSDIRECTORY_FIELD_LOGO="Logo"
++COM_BUSINESSDIRECTORY_FIELD_SCHEMA_TYPE="Structured data type"
++COM_BUSINESSDIRECTORY_OPTION_SCHEMA_LOCALBUSINESS="Local Business"
++COM_BUSINESSDIRECTORY_OPTION_SCHEMA_STORE="Store"
++COM_BUSINESSDIRECTORY_OPTION_SCHEMA_PROFESSIONALSERVICE="Professional Service"
++COM_BUSINESSDIRECTORY_TAB_METADATA="Metadata"
++COM_BUSINESSDIRECTORY_HEADING_CITY="City"
++COM_BUSINESSDIRECTORY_HEADING_RATING="Rating"
++COM_BUSINESSDIRECTORY_CONFIG_MAP_PROVIDER_LABEL="Map provider"
++COM_BUSINESSDIRECTORY_CONFIG_MAP_PROVIDER_DESC="Choose the map provider used to render company locations."
++COM_BUSINESSDIRECTORY_CONFIG_DEFAULT_COUNTRY_LABEL="Default country"
++COM_BUSINESSDIRECTORY_CONFIG_DEFAULT_COUNTRY_DESC="Default country pre-filled for new entries."
++COM_BUSINESSDIRECTORY_CONFIG_ENABLE_REVIEWS_LABEL="Enable reviews"
++COM_BUSINESSDIRECTORY_CONFIG_ENABLE_REVIEWS_DESC="Allow visitors to submit reviews for companies."
++COM_BUSINESSDIRECTORY_OPTION_OPENSTREETMAP="OpenStreetMap"
++COM_BUSINESSDIRECTORY_OPTION_GOOGLEMAPS="Google Maps"
++COM_BUSINESSDIRECTORY_ERROR_NAME_REQUIRED="The company name is required."
+diff --git a/admin/language/en-GB/en-GB.com_businessdirectory.sys.ini b/admin/language/en-GB/en-GB.com_businessdirectory.sys.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..39c728418117d14ff70ec70e2404ad4a92411ec7
+--- /dev/null
++++ b/admin/language/en-GB/en-GB.com_businessdirectory.sys.ini
+@@ -0,0 +1,4 @@
++COM_BUSINESSDIRECTORY="Business Directory"
++COM_BUSINESSDIRECTORY_MENU="Business Directory"
++COM_BUSINESSDIRECTORY_COMPANIES="Companies"
++COM_BUSINESSDIRECTORY_DESCRIPTION="Advanced directory for managing and showcasing companies."
+diff --git a/admin/services/provider.php b/admin/services/provider.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..3df6ed35244e451d4c1c88e7d1554847f850ece7
+--- /dev/null
++++ b/admin/services/provider.php
+@@ -0,0 +1,31 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Service\Provider;
++
++use Joomla\CMS\Dispatcher\ComponentDispatcherFactoryInterface;
++use Joomla\CMS\Extension\Service\Provider\ComponentDispatcherFactory;
++use Joomla\CMS\Extension\Service\Provider\MVCFactory;
++use Joomla\CMS\Extension\Service\Provider\RouterFactory;
++use Joomla\CMS\Extension\Service\Provider\ComponentInterface;
++use Joomla\Component\Businessdirectory\Administrator\Extension\BusinessdirectoryComponent;
++use Joomla\DI\Container;
++use Joomla\DI\ServiceProviderInterface;
++
++return new class implements ServiceProviderInterface {
++    public function register(Container $container): void
++    {
++        $container->registerServiceProvider(new ComponentDispatcherFactory('administrator'))
++            ->registerServiceProvider(new MVCFactory('administrator'))
++            ->registerServiceProvider(new RouterFactory('administrator'));
++
++        $container->set(ComponentInterface::class, function (Container $container) {
++            return new BusinessdirectoryComponent($container->get(ComponentDispatcherFactoryInterface::class));
++        });
++    }
++};
+diff --git a/admin/sql/install.mysql.utf8.sql b/admin/sql/install.mysql.utf8.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..068ed9fe8708dbecedf1184a1d2346e0644026cb
+--- /dev/null
++++ b/admin/sql/install.mysql.utf8.sql
+@@ -0,0 +1,47 @@
++CREATE TABLE IF NOT EXISTS `#__businessdirectory_companies` (
++  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
++  `name` VARCHAR(255) NOT NULL,
++  `alias` VARCHAR(255) NOT NULL DEFAULT '',
++  `state` TINYINT(1) NOT NULL DEFAULT 0,
++  `catid` INT UNSIGNED NOT NULL DEFAULT 0,
++  `tags` TEXT,
++  `introtext` TEXT,
++  `description` MEDIUMTEXT,
++  `contact_email` VARCHAR(255) DEFAULT NULL,
++  `contact_phone` VARCHAR(64) DEFAULT NULL,
++  `website` VARCHAR(255) DEFAULT NULL,
++  `address` VARCHAR(255) DEFAULT NULL,
++  `postal_code` VARCHAR(32) DEFAULT NULL,
++  `city` VARCHAR(128) DEFAULT NULL,
++  `country` VARCHAR(128) DEFAULT NULL,
++  `latitude` DECIMAL(10,7) DEFAULT NULL,
++  `longitude` DECIMAL(10,7) DEFAULT NULL,
++  `logo` VARCHAR(255) DEFAULT NULL,
++  `featured` TINYINT(1) NOT NULL DEFAULT 0,
++  `rating_total` INT UNSIGNED NOT NULL DEFAULT 0,
++  `rating_count` INT UNSIGNED NOT NULL DEFAULT 0,
++  `created` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  `created_by` INT UNSIGNED NOT NULL DEFAULT 0,
++  `modified` DATETIME NULL DEFAULT NULL,
++  `modified_by` INT UNSIGNED NOT NULL DEFAULT 0,
++  `checked_out` INT UNSIGNED NOT NULL DEFAULT 0,
++  `checked_out_time` DATETIME NULL DEFAULT NULL,
++  `params` TEXT,
++  PRIMARY KEY (`id`),
++  KEY `idx_state` (`state`),
++  KEY `idx_catid` (`catid`),
++  KEY `idx_alias` (`alias`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
++
++CREATE TABLE IF NOT EXISTS `#__businessdirectory_reviews` (
++  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
++  `company_id` INT UNSIGNED NOT NULL,
++  `rating` TINYINT NOT NULL,
++  `title` VARCHAR(255) NOT NULL,
++  `body` TEXT,
++  `created` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  `created_by` INT UNSIGNED NOT NULL DEFAULT 0,
++  PRIMARY KEY (`id`),
++  KEY `idx_company` (`company_id`),
++  CONSTRAINT `fk_businessdirectory_review_company` FOREIGN KEY (`company_id`) REFERENCES `#__businessdirectory_companies`(`id`) ON DELETE CASCADE
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+diff --git a/admin/sql/uninstall.mysql.utf8.sql b/admin/sql/uninstall.mysql.utf8.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dff37afbb15c2ec1c604a5a95448b9be7fb4f72
+--- /dev/null
++++ b/admin/sql/uninstall.mysql.utf8.sql
+@@ -0,0 +1,2 @@
++DROP TABLE IF EXISTS `#__businessdirectory_reviews`;
++DROP TABLE IF EXISTS `#__businessdirectory_companies`;
+diff --git a/admin/sql/updates/mysql/.gitkeep b/admin/sql/updates/mysql/.gitkeep
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/admin/src/Controller/CompaniesController.php b/admin/src/Controller/CompaniesController.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..5879300d1fbd79ac337f9f0dbce8e1b87365875f
+--- /dev/null
++++ b/admin/src/Controller/CompaniesController.php
+@@ -0,0 +1,21 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Controller;
++
++use Joomla\CMS\MVC\Controller\AdminController;
++
++class CompaniesController extends AdminController
++{
++    protected $text_prefix = 'COM_BUSINESSDIRECTORY_COMPANIES';
++
++    public function getModel($name = 'Company', $prefix = '\\Joomla\\Component\\Businessdirectory\\Administrator\\Model', $config = []): \Joomla\CMS\MVC\Model\ModelInterface
++    {
++        return parent::getModel($name, $prefix, ['ignore_request' => true]);
++    }
++}
+diff --git a/admin/src/Extension/BusinessdirectoryComponent.php b/admin/src/Extension/BusinessdirectoryComponent.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3409dd809d37ed48438f1747d037dfa278c8f66
+--- /dev/null
++++ b/admin/src/Extension/BusinessdirectoryComponent.php
+@@ -0,0 +1,53 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Extension;
++
++use Joomla\CMS\Categories\CategoriesServiceInterface;
++use Joomla\CMS\Categories\CategoriesServiceTrait;
++use Joomla\CMS\Dispatcher\ComponentDispatcherFactoryInterface;
++use Joomla\CMS\Extension\BootableExtensionInterface;
++use Joomla\CMS\Extension\MVCComponent;
++use Joomla\CMS\HTML\HTMLRegistryAwareTrait;
++use Joomla\CMS\String\Inflector;
++use Joomla\CMS\Table\Table;
++use Joomla\Component\Businessdirectory\Administrator\Service\HTML\AdministratorService;
++use Psr\Container\ContainerInterface;
++
++class BusinessdirectoryComponent extends MVCComponent implements BootableExtensionInterface, CategoriesServiceInterface
++{
++    use HTMLRegistryAwareTrait;
++    use CategoriesServiceTrait;
++
++    public function __construct(ComponentDispatcherFactoryInterface $dispatcherFactory)
++    {
++        parent::__construct($dispatcherFactory);
++    }
++
++    public function boot(ContainerInterface $container)
++    {
++        $this->getRegistry()->register('businessdirectoryadministrator', new AdministratorService());
++    }
++
++    protected function getTableNameForSection(string $section = null): string
++    {
++        $section = $section ?: 'company';
++
++        return '#__businessdirectory_' . Inflector::toSingular($section) . 's';
++    }
++
++    public function getTable($name = 'Company', $prefix = 'Joomla\\Component\\Businessdirectory\\Administrator\\Table', $config = []): Table
++    {
++        return parent::getTable($name, $prefix, $config);
++    }
++
++    public function getCategoryService(): CategoriesServiceInterface
++    {
++        return $this;
++    }
++}
+diff --git a/admin/src/Model/CompaniesModel.php b/admin/src/Model/CompaniesModel.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..6689179f6b42eab2498c36072cb912f5c5f53da1
+--- /dev/null
++++ b/admin/src/Model/CompaniesModel.php
+@@ -0,0 +1,84 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Model;
++
++use Joomla\CMS\MVC\Model\ListModel;
++use Joomla\Database\ParameterType;
++
++class CompaniesModel extends ListModel
++{
++    protected $filter_fields = [
++        'id', 'a.id',
++        'name', 'a.name',
++        'state', 'a.state',
++        'catid', 'a.catid',
++        'featured', 'a.featured',
++        'created', 'a.created',
++    ];
++
++    protected function populateState($ordering = 'a.name', $direction = 'asc'): void
++    {
++        parent::populateState($ordering, $direction);
++
++        $app = $this->getApplication();
++        $search = $app->getUserStateFromRequest($this->context . '.filter.search', 'filter_search');
++        $this->setState('filter.search', $search);
++
++        $published = $app->getUserStateFromRequest($this->context . '.filter.state', 'filter_state', '', 'string');
++        $this->setState('filter.state', $published);
++
++        $category = $app->getUserStateFromRequest($this->context . '.filter.category_id', 'filter_category_id', '', 'int');
++        $this->setState('filter.category_id', $category);
++    }
++
++    protected function getListQuery()
++    {
++        $db = $this->getDatabase();
++        $query = $db->getQuery(true)
++            ->select('a.*')
++            ->from($db->quoteName('#__businessdirectory_companies', 'a'))
++            ->select('c.title AS category_title')
++            ->join('LEFT', $db->quoteName('#__categories', 'c') . ' ON c.id = a.catid');
++
++        $search = $this->getState('filter.search');
++        if (!empty($search)) {
++            if (stripos($search, 'id:') === 0) {
++                $query->where($db->quoteName('a.id') . ' = :companyId')
++                    ->bind(':companyId', (int) substr($search, 3), ParameterType::INTEGER);
++            } else {
++                $token = '%' . $db->escape($search, true) . '%';
++                $query->where('(' . $db->quoteName('a.name') . ' LIKE :search OR ' . $db->quoteName('a.city') . ' LIKE :search)')
++                    ->bind(':search', $token, ParameterType::STRING);
++            }
++        }
++
++        $state = $this->getState('filter.state');
++        if ($state !== '' && $state !== null) {
++            $query->where($db->quoteName('a.state') . ' = :state')
++                ->bind(':state', (int) $state, ParameterType::INTEGER);
++        }
++
++        $categoryId = (int) $this->getState('filter.category_id');
++        if ($categoryId > 0) {
++            $query->where($db->quoteName('a.catid') . ' = :catid')
++                ->bind(':catid', $categoryId, ParameterType::INTEGER);
++        }
++
++        $orderCol = $this->state->get('list.ordering', 'a.name');
++        $orderDirn = $this->state->get('list.direction', 'ASC');
++
++        if (!in_array($orderCol, $this->filter_fields, true)) {
++            $orderCol = 'a.name';
++        }
++
++        $query->order($db->escape($orderCol . ' ' . $orderDirn));
++
++        return $query;
++    }
++}
+diff --git a/admin/src/Model/CompanyModel.php b/admin/src/Model/CompanyModel.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa9e4ff1ebbab4cf74ae97f5eb3425e22c2004ee
+--- /dev/null
++++ b/admin/src/Model/CompanyModel.php
+@@ -0,0 +1,76 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Model;
++
++use Joomla\CMS\Component\ComponentHelper;
++use Joomla\CMS\Factory;
++use Joomla\CMS\Filter\OutputFilter;
++use Joomla\CMS\MVC\Model\AdminModel;
++use Joomla\CMS\Table\Table;
++use Joomla\Utilities\ArrayHelper;
++
++class CompanyModel extends AdminModel
++{
++    protected $text_prefix = 'COM_BUSINESSDIRECTORY_COMPANY';
++
++    public function getTable($type = 'Company', $prefix = 'Joomla\\Component\\Businessdirectory\\Administrator\\Table', $config = []): Table
++    {
++        return Table::getInstance($type, $prefix, $config);
++    }
++
++    public function getForm($data = [], $loadData = true)
++    {
++        $form = $this->loadForm('com_businessdirectory.company', 'company', ['control' => 'jform', 'load_data' => $loadData]);
++
++        if (empty($form)) {
++            return false;
++        }
++
++        return $form;
++    }
++
++    protected function loadFormData()
++    {
++        $data = Factory::getApplication()->getUserState('com_businessdirectory.edit.company.data', []);
++
++        if (empty($data)) {
++            $data = $this->getItem();
++        }
++
++        if (is_object($data)) {
++            $data = ArrayHelper::fromObject($data);
++        }
++
++        $defaultCountry = ComponentHelper::getParams('com_businessdirectory')->get('default_country');
++
++        if (empty($data['country']) && !empty($defaultCountry)) {
++            $data['country'] = $defaultCountry;
++        }
++
++        return $data;
++    }
++
++    protected function prepareTable($table)
++    {
++        if (empty($table->alias)) {
++            $table->alias = OutputFilter::stringURLSafe($table->name);
++        }
++
++        $table->name = trim($table->name);
++
++        if (empty($table->created)) {
++            $table->created = Factory::getDate()->toSql();
++            $table->created_by = $table->created_by ?: (int) Factory::getApplication()->getIdentity()->id;
++        } else {
++            $table->modified = Factory::getDate()->toSql();
++        }
++
++        $table->modified_by = (int) Factory::getApplication()->getIdentity()->id;
++    }
++}
+diff --git a/admin/src/Service/HTML/AdministratorService.php b/admin/src/Service/HTML/AdministratorService.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..b24928f2cca42770cab0657b8357ed2039c6d00b
+--- /dev/null
++++ b/admin/src/Service/HTML/AdministratorService.php
+@@ -0,0 +1,31 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Service\HTML;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\Registry\Registry;
++
++class AdministratorService
++{
++    public function published(int $value, int $i, string $prefix = 'companies.'): string
++    {
++        return HTMLHelper::_('jgrid.published', $value, $i, $prefix, true, 'cb');
++    }
++
++    public function formatAddress(Registry $data): string
++    {
++        $parts = array_filter([
++            $data->get('address'),
++            trim($data->get('postal_code', '') . ' ' . $data->get('city', '')),
++            $data->get('country'),
++        ]);
++
++        return implode('<br/>', array_map('htmlspecialchars', $parts));
++    }
++}
+diff --git a/admin/src/Table/CompanyTable.php b/admin/src/Table/CompanyTable.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..63849a1d402fdfd4a21c040f1e2b5c331d66396b
+--- /dev/null
++++ b/admin/src/Table/CompanyTable.php
+@@ -0,0 +1,45 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\Table;
++
++use Joomla\CMS\Table\Table;
++use Joomla\Database\DatabaseDriver;
++use Joomla\Utilities\ArrayHelper;
++
++class CompanyTable extends Table
++{
++    public function __construct(DatabaseDriver $db)
++    {
++        parent::__construct('#__businessdirectory_companies', 'id', $db);
++    }
++
++    public function bind($array, $ignore = '')
++    {
++        if (isset($array['tags']) && is_array($array['tags'])) {
++            $array['tags'] = implode(',', ArrayHelper::toInteger($array['tags']));
++        }
++
++        if (isset($array['params']) && is_array($array['params'])) {
++            $registry = new \Joomla\Registry\Registry($array['params']);
++            $array['params'] = (string) $registry;
++        }
++
++        return parent::bind($array, $ignore);
++    }
++
++    public function check()
++    {
++        if (trim($this->name) === '') {
++            $this->setError('COM_BUSINESSDIRECTORY_ERROR_NAME_REQUIRED');
++            return false;
++        }
++
++        return parent::check();
++    }
++}
+diff --git a/admin/src/View/Companies/HtmlView.php b/admin/src/View/Companies/HtmlView.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..af2c01a14d53850f47321f976dd6cb6a5f6eb8c7
+--- /dev/null
++++ b/admin/src/View/Companies/HtmlView.php
+@@ -0,0 +1,68 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\View\Companies;
++
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
++use Joomla\CMS\Toolbar\ToolbarHelper;
++
++class HtmlView extends BaseHtmlView
++{
++    protected $items;
++    protected $pagination;
++    protected $state;
++    protected $filterForm;
++    protected $activeFilters;
++
++    public function display($tpl = null)
++    {
++        $this->items = $this->get('Items');
++        $this->pagination = $this->get('Pagination');
++        $this->state = $this->get('State');
++        $this->filterForm = $this->get('FilterForm');
++        $this->activeFilters = $this->get('ActiveFilters');
++
++        if ($errors = $this->get('Errors')) {
++            throw new \RuntimeException(implode('\n', $errors), 500);
++        }
++
++        $this->addToolbar();
++
++        parent::display($tpl);
++    }
++
++    protected function addToolbar(): void
++    {
++        ToolbarHelper::title(Text::_('COM_BUSINESSDIRECTORY_MANAGER_COMPANIES'), 'address-book');
++
++        $user = $this->getCurrentUser();
++        $canDo = \Joomla\CMS\Helper\ContentHelper::getActions('com_businessdirectory');
++
++        if ($canDo->get('core.create')) {
++            ToolbarHelper::addNew('company.add');
++        }
++
++        if ($canDo->get('core.edit')) {
++            ToolbarHelper::editList('company.edit');
++        }
++
++        if ($canDo->get('core.edit.state')) {
++            ToolbarHelper::publish('companies.publish', 'JTOOLBAR_PUBLISH', true);
++            ToolbarHelper::unpublish('companies.unpublish', 'JTOOLBAR_UNPUBLISH', true);
++            ToolbarHelper::archiveList('companies.archive');
++            ToolbarHelper::checkin('companies.checkin');
++        }
++
++        if ($canDo->get('core.delete')) {
++            ToolbarHelper::deleteList('COM_BUSINESSDIRECTORY_CONFIRM_DELETE', 'companies.delete');
++        }
++
++        ToolbarHelper::preferences('com_businessdirectory');
++    }
++}
+diff --git a/admin/src/View/Companies/tmpl/default.php b/admin/src/View/Companies/tmpl/default.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..56d9c9c88d100a01f13cb71608d4c6469ffb944c
+--- /dev/null
++++ b/admin/src/View/Companies/tmpl/default.php
+@@ -0,0 +1,101 @@
++<?php
++/** @var Joomla\Component\Businessdirectory\Administrator\View\Companies\HtmlView $this */
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\Layout\LayoutHelper;
++use Joomla\CMS\Router\Route;
++
++$listOrder  = $this->state->get('list.ordering', 'a.name');
++$listDirn   = $this->state->get('list.direction', 'asc');
++$user       = $this->getCurrentUser();
++$canCreate  = $user->authorise('core.create', 'com_businessdirectory');
++$canEdit    = $user->authorise('core.edit', 'com_businessdirectory');
++$canState   = $user->authorise('core.edit.state', 'com_businessdirectory');
++$canDelete  = $user->authorise('core.delete', 'com_businessdirectory');
++?>
++<form action="<?php echo Route::_('index.php?option=com_businessdirectory&view=companies'); ?>" method="post" name="adminForm" id="adminForm">
++    <div class="row">
++        <div class="col-md-9">
++            <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
++        </div>
++    </div>
++
++    <table class="table table-striped">
++        <thead>
++            <tr>
++                <th width="1%" class="text-center">
++                    <?php echo HTMLHelper::_('grid.checkall'); ?>
++                </th>
++                <th>
++                    <?php echo HTMLHelper::_('searchtools.sort', 'JGLOBAL_TITLE', 'a.name', $listDirn, $listOrder); ?>
++                </th>
++                <th width="15%">
++                    <?php echo HTMLHelper::_('searchtools.sort', 'JCATEGORY', 'c.title', $listDirn, $listOrder); ?>
++                </th>
++                <th width="10%" class="text-center">
++                    <?php echo Text::_('COM_BUSINESSDIRECTORY_HEADING_CITY'); ?>
++                </th>
++                <th width="10%" class="text-center">
++                    <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
++                </th>
++                <th width="5%" class="text-center">
++                    <?php echo Text::_('COM_BUSINESSDIRECTORY_HEADING_RATING'); ?>
++                </th>
++                <th width="5%" class="text-center">
++                    <?php echo HTMLHelper::_('searchtools.sort', 'JGRID_HEADING_ID', 'a.id', $listDirn, $listOrder); ?>
++                </th>
++            </tr>
++        </thead>
++        <tbody>
++        <?php foreach ($this->items as $i => $item) :
++            $canCheckin = $user->authorise('core.manage', 'com_checkin') || $item->checked_out === $user->id || $item->checked_out === 0;
++        ?>
++            <tr>
++                <td class="text-center">
++                    <?php echo HTMLHelper::_('grid.id', $i, $item->id); ?>
++                </td>
++                <td>
++                    <?php if ($item->checked_out) : ?>
++                        <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->checked_out, $item->checked_out_time, 'companies.', $canCheckin); ?>
++                    <?php endif; ?>
++
++                    <?php if ($canEdit) : ?>
++                        <a href="<?php echo Route::_('index.php?option=com_businessdirectory&task=company.edit&id=' . (int) $item->id); ?>">
++                            <?php echo $this->escape($item->name); ?>
++                        </a>
++                    <?php else : ?>
++                        <?php echo $this->escape($item->name); ?>
++                    <?php endif; ?>
++                    <div class="small text-muted">
++                        <?php echo $this->escape($item->address); ?>
++                    </div>
++                </td>
++                <td>
++                    <?php echo $this->escape($item->category_title); ?>
++                </td>
++                <td class="text-center">
++                    <?php echo $this->escape($item->city); ?>
++                </td>
++                <td class="text-center">
++                    <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'companies.', $canState, 'cb'); ?>
++                </td>
++                <td class="text-center">
++                    <?php echo $item->rating_count ? round($item->rating_total / $item->rating_count, 1) : '-'; ?>
++                </td>
++                <td class="text-center">
++                    <?php echo (int) $item->id; ?>
++                </td>
++            </tr>
++        <?php endforeach; ?>
++        </tbody>
++    </table>
++
++    <?php echo $this->pagination->getListFooter(); ?>
++
++    <input type="hidden" name="task" value="" />
++    <input type="hidden" name="boxchecked" value="0" />
++    <?php echo HTMLHelper::_('form.token'); ?>
++</form>
+diff --git a/admin/src/View/Company/HtmlView.php b/admin/src/View/Company/HtmlView.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..f151af3408bb00976c613295d4e81d9055e5a8fa
+--- /dev/null
++++ b/admin/src/View/Company/HtmlView.php
+@@ -0,0 +1,49 @@
++<?php
++/**
++ * @package     Joomla.Administrator
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Administrator\View\Company;
++
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
++use Joomla\CMS\Toolbar\ToolbarHelper;
++
++class HtmlView extends BaseHtmlView
++{
++    protected $form;
++    protected $item;
++    protected $state;
++
++    public function display($tpl = null)
++    {
++        $this->form = $this->get('Form');
++        $this->item = $this->get('Item');
++        $this->state = $this->get('State');
++
++        if ($errors = $this->get('Errors')) {
++            throw new \RuntimeException(implode('\n', $errors), 500);
++        }
++
++        $this->addToolbar();
++
++        parent::display($tpl);
++    }
++
++    protected function addToolbar(): void
++    {
++        $input = $this->getInput();
++        $input->set('hidemainmenu', true);
++
++        $isNew = ($this->item->id ?? 0) === 0;
++        ToolbarHelper::title($isNew ? Text::_('COM_BUSINESSDIRECTORY_MANAGER_COMPANY_NEW') : Text::_('COM_BUSINESSDIRECTORY_MANAGER_COMPANY_EDIT'), 'address-book');
++
++        ToolbarHelper::apply('company.apply');
++        ToolbarHelper::save('company.save');
++        ToolbarHelper::save2new('company.save2new');
++        ToolbarHelper::cancel('company.cancel', $isNew ? 'JTOOLBAR_CANCEL' : 'JTOOLBAR_CLOSE');
++    }
++}
+diff --git a/admin/src/View/Company/tmpl/edit.php b/admin/src/View/Company/tmpl/edit.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6b19122eb4756dac221028f1d5f270d8fb1f004
+--- /dev/null
++++ b/admin/src/View/Company/tmpl/edit.php
+@@ -0,0 +1,36 @@
++<?php
++/** @var Joomla\Component\Businessdirectory\Administrator\View\Company\HtmlView $this */
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Router\Route;
++use Joomla\CMS\Language\Text;
++
++HTMLHelper::_('behavior.formvalidator');
++HTMLHelper::_('behavior.keepalive');
++HTMLHelper::_('behavior.tabstate');
++?>
++<form action="<?php echo Route::_('index.php?option=com_businessdirectory&layout=edit&id=' . (int) $this->item->id); ?>" method="post" name="adminForm" id="company-form" class="form-validate">
++    <div class="row">
++        <div class="col-lg-9">
++            <?php echo $this->form->renderFieldset('details'); ?>
++            <?php echo $this->form->renderFieldset('contact'); ?>
++            <?php echo $this->form->renderFieldset('location'); ?>
++            <?php echo $this->form->renderFieldset('media'); ?>
++        </div>
++        <div class="col-lg-3">
++            <?php echo HTMLHelper::_('bootstrap.startTabSet', 'company-tabs', ['active' => 'publishing']); ?>
++            <?php echo HTMLHelper::_('bootstrap.addTab', 'company-tabs', 'publishing', Text::_('JGLOBAL_FIELDSET_PUBLISHING', true)); ?>
++                <?php echo $this->form->renderFieldset('publishing'); ?>
++            <?php echo HTMLHelper::_('bootstrap.endTab'); ?>
++            <?php echo HTMLHelper::_('bootstrap.addTab', 'company-tabs', 'metadata', Text::_('COM_BUSINESSDIRECTORY_TAB_METADATA', true)); ?>
++                <?php echo $this->form->renderFieldset('metadata'); ?>
++            <?php echo HTMLHelper::_('bootstrap.endTab'); ?>
++            <?php echo HTMLHelper::_('bootstrap.endTabSet'); ?>
++        </div>
++    </div>
++
++    <input type="hidden" name="task" value="" />
++    <?php echo HTMLHelper::_('form.token'); ?>
++</form>
+diff --git a/com_businessdirectory.xml b/com_businessdirectory.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..87e0e7fce7912d95e703287c672b1e1389e6ec2a
+--- /dev/null
++++ b/com_businessdirectory.xml
+@@ -0,0 +1,107 @@
++<?xml version="1.0" encoding="utf-8"?>
++<extension type="component" method="upgrade" version="5.0" client="administrator">
++    <name>com_businessdirectory</name>
++    <author>Newskoscian</author>
++    <creationDate>2024-01-01</creationDate>
++    <copyright>Copyright (C) 2024 Newskoscian</copyright>
++    <license>GPL-2.0-or-later</license>
++    <version>1.0.0</version>
++    <description>Advanced Business Directory component for Joomla! 5</description>
++    <namespace path="admin/src">Joomla\\Component\\Businessdirectory</namespace>
++
++    <administration>
++        <menu link="index.php?option=com_businessdirectory" img="class:address-book">
++            Business Directory
++        </menu>
++        <submenu>
++            <menu link="index.php?option=com_businessdirectory">Companies</menu>
++            <menu link="index.php?option=com_categories&amp;extension=com_businessdirectory">Categories</menu>
++            <menu link="index.php?option=com_config&amp;view=component&amp;component=com_businessdirectory">Options</menu>
++        </submenu>
++
++        <files folder="admin">
++            <filename>businessdirectory.php</filename>
++            <filename>access.xml</filename>
++            <filename>config.xml</filename>
++            <folder>forms</folder>
++            <folder>language</folder>
++            <folder>services</folder>
++            <folder>sql</folder>
++            <folder>src</folder>
++        </files>
++
++        <languages folder="admin/language">
++            <language tag="en-GB">en-GB/en-GB.com_businessdirectory.ini</language>
++            <language tag="en-GB">en-GB/en-GB.com_businessdirectory.sys.ini</language>
++        </languages>
++    </administration>
++
++    <site>
++        <namespace path="site/src">Joomla\\Component\\Businessdirectory</namespace>
++        <files folder="site">
++            <filename>businessdirectory.php</filename>
++            <folder>language</folder>
++            <folder>services</folder>
++            <folder>src</folder>
++        </files>
++        <languages folder="site/language">
++            <language tag="en-GB">en-GB/en-GB.com_businessdirectory.ini</language>
++        </languages>
++    </site>
++
++    <media destination="com_businessdirectory" folder="media">
++        <filename>css/site.css</filename>
++    </media>
++
++    <install>
++        <sql>
++            <file driver="mysql" charset="utf8mb4">sql/install.mysql.utf8.sql</file>
++        </sql>
++    </install>
++
++    <uninstall>
++        <sql>
++            <file driver="mysql" charset="utf8mb4">sql/uninstall.mysql.utf8.sql</file>
++        </sql>
++    </uninstall>
++
++    <update>
++        <schemas>
++            <schemapath type="mysql">sql/updates/mysql</schemapath>
++        </schemas>
++    </update>
++
++    <config>
++        <fields name="params">
++            <fieldset name="general">
++                <field
++                    name="map_provider"
++                    type="list"
++                    label="COM_BUSINESSDIRECTORY_CONFIG_MAP_PROVIDER_LABEL"
++                    description="COM_BUSINESSDIRECTORY_CONFIG_MAP_PROVIDER_DESC"
++                    default="openstreetmap"
++                >
++                    <option value="openstreetmap">COM_BUSINESSDIRECTORY_OPTION_OPENSTREETMAP</option>
++                    <option value="googlemaps">COM_BUSINESSDIRECTORY_OPTION_GOOGLEMAPS</option>
++                </field>
++                <field
++                    name="default_country"
++                    type="text"
++                    label="COM_BUSINESSDIRECTORY_CONFIG_DEFAULT_COUNTRY_LABEL"
++                    description="COM_BUSINESSDIRECTORY_CONFIG_DEFAULT_COUNTRY_DESC"
++                />
++                <field
++                    name="enable_reviews"
++                    type="radio"
++                    label="COM_BUSINESSDIRECTORY_CONFIG_ENABLE_REVIEWS_LABEL"
++                    description="COM_BUSINESSDIRECTORY_CONFIG_ENABLE_REVIEWS_DESC"
++                    default="1"
++                    class="btn-group btn-group-yesno"
++                >
++                    <option value="1">JYES</option>
++                    <option value="0">JNO</option>
++                </field>
++            </fieldset>
++        </fields>
++    </config>
++</extension>
+diff --git a/media/com_businessdirectory/css/site.css b/media/com_businessdirectory/css/site.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..f46f5dfca8d1cc2b56358b9df999e356742bfb59
+--- /dev/null
++++ b/media/com_businessdirectory/css/site.css
+@@ -0,0 +1,11 @@
++.com-businessdirectory .card {
++    border: 1px solid var(--bs-border-color);
++}
++
++.com-businessdirectory-company .card {
++    box-shadow: var(--bs-box-shadow-sm);
++}
++
++.com-businessdirectory-company .badge {
++    font-size: 0.85rem;
++}
+diff --git a/site/businessdirectory.php b/site/businessdirectory.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8dc44ecd505554873a4d0ee11f482b6be884a5a
+--- /dev/null
++++ b/site/businessdirectory.php
+@@ -0,0 +1,11 @@
++<?php
++declare(strict_types=1);
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\Factory;
++use Joomla\Component\Businessdirectory\Site\Controller\DisplayController;
++
++$controller = new DisplayController();
++$controller->execute(Factory::getApplication()->input->get('task'));
++$controller->redirect();
+diff --git a/site/language/en-GB/en-GB.com_businessdirectory.ini b/site/language/en-GB/en-GB.com_businessdirectory.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f0e9b5c1249e3177f431e080ccbeb413cdfa33a
+--- /dev/null
++++ b/site/language/en-GB/en-GB.com_businessdirectory.ini
+@@ -0,0 +1,21 @@
++COM_BUSINESSDIRECTORY="Business Directory"
++COM_BUSINESSDIRECTORY_COMPANIES_PAGE_TITLE="Business directory"
++COM_BUSINESSDIRECTORY_FILTER_SEARCH_PLACEHOLDER="Search companies by name or city"
++COM_BUSINESSDIRECTORY_NO_COMPANIES="No companies were found."
++COM_BUSINESSDIRECTORY_RATING_LABEL="Average rating"
++COM_BUSINESSDIRECTORY_REVIEW_COUNT="%s reviews"
++COM_BUSINESSDIRECTORY_REVIEW_COUNT_1="1 review"
++COM_BUSINESSDIRECTORY_WRITE_REVIEW="Write a review"
++COM_BUSINESSDIRECTORY_REVIEW_RATING="Rating"
++COM_BUSINESSDIRECTORY_REVIEW_TITLE="Title"
++COM_BUSINESSDIRECTORY_REVIEW_BODY="Review"
++COM_BUSINESSDIRECTORY_SUBMIT_REVIEW="Submit review"
++COM_BUSINESSDIRECTORY_REVIEW_SUCCESS="Thank you! Your review has been saved."
++COM_BUSINESSDIRECTORY_REVIEW_ERROR="The review could not be saved."
++COM_BUSINESSDIRECTORY_CONTACT_EMAIL="Email"
++COM_BUSINESSDIRECTORY_CONTACT_PHONE="Phone"
++COM_BUSINESSDIRECTORY_CONTACT_WEBSITE="Website"
++COM_BUSINESSDIRECTORY_ADDRESS_LABEL="Address"
++COM_BUSINESSDIRECTORY_CATEGORY_LABEL="Category"
++COM_BUSINESSDIRECTORY_TAGS_LABEL="Tags"
++COM_BUSINESSDIRECTORY_FEATURED_BADGE="Featured"
+diff --git a/site/services/provider.php b/site/services/provider.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..e1619845e04463aeb0498cf366f588d3b98a1e53
+--- /dev/null
++++ b/site/services/provider.php
+@@ -0,0 +1,31 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Service\Provider;
++
++use Joomla\CMS\Dispatcher\ComponentDispatcherFactoryInterface;
++use Joomla\CMS\Extension\Service\Provider\ComponentDispatcherFactory;
++use Joomla\CMS\Extension\Service\Provider\MVCFactory;
++use Joomla\CMS\Extension\Service\Provider\RouterFactory;
++use Joomla\CMS\Extension\Service\Provider\ComponentInterface;
++use Joomla\Component\Businessdirectory\Site\Extension\BusinessdirectoryComponent;
++use Joomla\DI\Container;
++use Joomla\DI\ServiceProviderInterface;
++
++return new class implements ServiceProviderInterface {
++    public function register(Container $container): void
++    {
++        $container->registerServiceProvider(new ComponentDispatcherFactory('site'))
++            ->registerServiceProvider(new MVCFactory('site'))
++            ->registerServiceProvider(new RouterFactory('site'));
++
++        $container->set(ComponentInterface::class, function (Container $container) {
++            return new BusinessdirectoryComponent($container->get(ComponentDispatcherFactoryInterface::class));
++        });
++    }
++};
+diff --git a/site/src/Controller/CompanyController.php b/site/src/Controller/CompanyController.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..59e521c28ea74c74127b9e5ef765fa2667cb6a7d
+--- /dev/null
++++ b/site/src/Controller/CompanyController.php
+@@ -0,0 +1,85 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Controller;
++
++use Joomla\CMS\Component\ComponentHelper;
++use Joomla\CMS\Factory;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\MVC\Controller\FormController;
++use Joomla\CMS\Router\Route;
++use Joomla\CMS\Session\Session;
++use Joomla\Database\DatabaseInterface;
++use Joomla\Database\ParameterType;
++
++class CompanyController extends FormController
++{
++    protected $view_list = 'companies';
++
++    public function rate(): void
++    {
++        Session::checkToken('post') or jexit(Text::_('JINVALID_TOKEN'));
++
++        $app = Factory::getApplication();
++        $params = ComponentHelper::getParams('com_businessdirectory');
++        $companyId = $app->input->getInt('id');
++
++        if (!$params->get('enable_reviews', 1)) {
++            $app->enqueueMessage(Text::_('COM_BUSINESSDIRECTORY_REVIEW_ERROR'), 'error');
++            $this->setRedirect(Route::_('index.php?option=com_businessdirectory&view=company&id=' . $companyId, false));
++            return;
++        }
++
++        $db = Factory::getContainer()->get(DatabaseInterface::class);
++
++        $rating = max(1, min(5, $app->input->getInt('rating', 0)));
++        $title = trim($app->input->getString('title'));
++        $body = trim($app->input->getString('body'));
++
++        if (!$companyId || !$rating || $title === '') {
++            $app->enqueueMessage(Text::_('COM_BUSINESSDIRECTORY_REVIEW_ERROR'), 'error');
++            $this->setRedirect(Route::_('index.php?option=com_businessdirectory&view=company&id=' . $companyId, false));
++            return;
++        }
++
++        try {
++            $db->transactionStart();
++
++            $query = $db->getQuery(true)
++                ->insert($db->quoteName('#__businessdirectory_reviews'))
++                ->columns(['company_id', 'rating', 'title', 'body', 'created', 'created_by'])
++                ->values(':company_id, :rating, :title, :body, NOW(), :user_id')
++                ->bind(':company_id', $companyId, ParameterType::INTEGER)
++                ->bind(':rating', $rating, ParameterType::INTEGER)
++                ->bind(':title', $title, ParameterType::STRING)
++                ->bind(':body', $body, ParameterType::STRING)
++                ->bind(':user_id', (int) $app->getIdentity()->id, ParameterType::INTEGER);
++            $db->setQuery($query);
++            $db->execute();
++
++            $update = $db->getQuery(true)
++                ->update($db->quoteName('#__businessdirectory_companies'))
++                ->set($db->quoteName('rating_total') . ' = ' . $db->quoteName('rating_total') . ' + :rating')
++                ->set($db->quoteName('rating_count') . ' = ' . $db->quoteName('rating_count') . ' + 1')
++                ->where($db->quoteName('id') . ' = :company_id')
++                ->bind(':rating', $rating, ParameterType::INTEGER)
++                ->bind(':company_id', $companyId, ParameterType::INTEGER);
++            $db->setQuery($update);
++            $db->execute();
++
++            $db->transactionCommit();
++
++            $app->enqueueMessage(Text::_('COM_BUSINESSDIRECTORY_REVIEW_SUCCESS'));
++        } catch (\Throwable $e) {
++            $db->transactionRollback();
++            $app->enqueueMessage(Text::_('COM_BUSINESSDIRECTORY_REVIEW_ERROR'), 'error');
++        }
++
++        $this->setRedirect(Route::_('index.php?option=com_businessdirectory&view=company&id=' . $companyId, false));
++    }
++}
+diff --git a/site/src/Controller/DisplayController.php b/site/src/Controller/DisplayController.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..b31a95cb6a7b228774b546955c45b7c21762af46
+--- /dev/null
++++ b/site/src/Controller/DisplayController.php
+@@ -0,0 +1,16 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Controller;
++
++use Joomla\CMS\MVC\Controller\BaseController;
++
++class DisplayController extends BaseController
++{
++    protected $default_view = 'companies';
++}
+diff --git a/site/src/Extension/BusinessdirectoryComponent.php b/site/src/Extension/BusinessdirectoryComponent.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..b587998e52127c5742e2a900daab9ca98aa05f6f
+--- /dev/null
++++ b/site/src/Extension/BusinessdirectoryComponent.php
+@@ -0,0 +1,31 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Extension;
++
++use Joomla\CMS\Categories\CategoriesServiceInterface;
++use Joomla\CMS\Categories\CategoriesServiceTrait;
++use Joomla\CMS\Dispatcher\ComponentDispatcherFactoryInterface;
++use Joomla\CMS\Extension\MVCComponent;
++
++class BusinessdirectoryComponent extends MVCComponent implements CategoriesServiceInterface
++{
++    use CategoriesServiceTrait;
++
++    public function __construct(ComponentDispatcherFactoryInterface $dispatcherFactory)
++    {
++        parent::__construct($dispatcherFactory);
++    }
++
++    protected function getTableNameForSection(string $section = null): string
++    {
++        $section = $section ?: 'company';
++
++        return '#__businessdirectory_' . $section . 's';
++    }
++}
+diff --git a/site/src/Model/CompaniesModel.php b/site/src/Model/CompaniesModel.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b9a215202291cd200acdbdd59247ba3604ca5ee
+--- /dev/null
++++ b/site/src/Model/CompaniesModel.php
+@@ -0,0 +1,61 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Model;
++
++use Joomla\CMS\Component\ComponentHelper;
++use Joomla\CMS\MVC\Model\ListModel;
++use Joomla\Database\ParameterType;
++
++class CompaniesModel extends ListModel
++{
++    protected $filter_fields = ['name', 'city', 'catid', 'featured', 'state'];
++
++    protected function populateState($ordering = 'a.name', $direction = 'ASC'): void
++    {
++        $app = $this->getApplication();
++        $params = ComponentHelper::getParams('com_businessdirectory');
++        $this->setState('params', $params);
++
++        $search = $app->input->getString('filter-search');
++        $this->setState('filter.search', $search);
++
++        $categoryId = $app->input->getInt('filter-category');
++        $this->setState('filter.category', $categoryId);
++
++        parent::populateState($ordering, $direction);
++    }
++
++    protected function getListQuery()
++    {
++        $db = $this->getDatabase();
++        $query = $db->getQuery(true)
++            ->select('a.*')
++            ->from($db->quoteName('#__businessdirectory_companies', 'a'))
++            ->select('c.title AS category_title')
++            ->join('LEFT', $db->quoteName('#__categories', 'c') . ' ON c.id = a.catid')
++            ->where($db->quoteName('a.state') . ' = 1');
++
++        $search = $this->getState('filter.search');
++        if (!empty($search)) {
++            $token = '%' . $db->escape($search, true) . '%';
++            $query->where('(' . $db->quoteName('a.name') . ' LIKE :search OR ' . $db->quoteName('a.city') . ' LIKE :search)')
++                ->bind(':search', $token, ParameterType::STRING);
++        }
++
++        $categoryId = (int) $this->getState('filter.category');
++        if ($categoryId) {
++            $query->where($db->quoteName('a.catid') . ' = :catid')
++                ->bind(':catid', $categoryId, ParameterType::INTEGER);
++        }
++
++        $query->order($db->quoteName('a.featured') . ' DESC, ' . $db->quoteName('a.name') . ' ASC');
++
++        return $query;
++    }
++}
+diff --git a/site/src/Model/CompanyModel.php b/site/src/Model/CompanyModel.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..491928a0995a77e9dcf8e38dd20e0e63f9aabecd
+--- /dev/null
++++ b/site/src/Model/CompanyModel.php
+@@ -0,0 +1,74 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\Model;
++
++use Joomla\CMS\Component\ComponentHelper;
++use Joomla\CMS\MVC\Model\ItemModel;
++use Joomla\Database\ParameterType;
++
++class CompanyModel extends ItemModel
++{
++    protected array $cache = [];
++
++    protected function populateState(): void
++    {
++        $app = $this->getApplication();
++        $pk = $app->input->getInt('id');
++        $this->setState('company.id', $pk);
++        $this->setState('params', ComponentHelper::getParams('com_businessdirectory'));
++    }
++
++    public function getItem($pk = null)
++    {
++        $pk = $pk ?: (int) $this->getState('company.id');
++
++        if ($pk === 0) {
++            return null;
++        }
++
++        if (!isset($this->cache[$pk])) {
++            $db = $this->getDatabase();
++            $query = $db->getQuery(true)
++                ->select('a.*')
++                ->from($db->quoteName('#__businessdirectory_companies', 'a'))
++                ->select('c.title AS category_title')
++                ->join('LEFT', $db->quoteName('#__categories', 'c') . ' ON c.id = a.catid')
++                ->where($db->quoteName('a.id') . ' = :id')
++                ->where($db->quoteName('a.state') . ' = 1')
++                ->bind(':id', $pk, ParameterType::INTEGER);
++            $db->setQuery($query);
++            $item = $db->loadObject();
++
++            if ($item) {
++                $item->params = new \Joomla\Registry\Registry($item->params);
++                $item->rating = $item->rating_count ? round($item->rating_total / $item->rating_count, 1) : null;
++                $item->tags = $item->tags ? explode(',', $item->tags) : [];
++                $item->reviews = $this->loadReviews($pk);
++            }
++
++            $this->cache[$pk] = $item;
++        }
++
++        return $this->cache[$pk];
++    }
++
++    protected function loadReviews(int $companyId): array
++    {
++        $db = $this->getDatabase();
++        $query = $db->getQuery(true)
++            ->select('*')
++            ->from($db->quoteName('#__businessdirectory_reviews'))
++            ->where($db->quoteName('company_id') . ' = :companyId')
++            ->order($db->quoteName('created') . ' DESC')
++            ->bind(':companyId', $companyId, ParameterType::INTEGER);
++        $db->setQuery($query, 0, 5);
++
++        return $db->loadObjectList() ?: [];
++    }
++}
+diff --git a/site/src/View/Companies/HtmlView.php b/site/src/View/Companies/HtmlView.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..bdb9236e9927177de8b68e4d5f1cd0b549f38f79
+--- /dev/null
++++ b/site/src/View/Companies/HtmlView.php
+@@ -0,0 +1,37 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\View\Companies;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
++
++class HtmlView extends BaseHtmlView
++{
++    protected $items;
++    protected $state;
++    protected $params;
++
++    public function display($tpl = null)
++    {
++        $this->items = $this->get('Items');
++        $this->state = $this->get('State');
++        $this->params = $this->state->get('params');
++
++        if ($errors = $this->get('Errors')) {
++            throw new \RuntimeException(implode('\n', $errors), 500);
++        }
++
++        HTMLHelper::_('stylesheet', 'com_businessdirectory/site.css', ['relative' => true]);
++
++        $this->document->setTitle($this->params->get('page_title', Text::_('COM_BUSINESSDIRECTORY_COMPANIES_PAGE_TITLE')));
++
++        parent::display($tpl);
++    }
++}
+diff --git a/site/src/View/Companies/tmpl/default.php b/site/src/View/Companies/tmpl/default.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..e97ca28f39e04055c4b1997fc2bccd3fc2e2d4c1
+--- /dev/null
++++ b/site/src/View/Companies/tmpl/default.php
+@@ -0,0 +1,68 @@
++<?php
++/** @var Joomla\Component\Businessdirectory\Site\View\Companies\HtmlView $this */
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\Router\Route;
++
++$input = $this->getInput();
++$search = $input->getString('filter-search');
++$category = $input->getInt('filter-category');
++$categoryOptions = HTMLHelper::_('category.options', 'com_businessdirectory', ['filter.published' => 1]);
++array_unshift($categoryOptions, HTMLHelper::_('select.option', '', Text::_('JOPTION_SELECT_CATEGORY')));
++?>
++<div class="com-businessdirectory">
++    <form action="<?php echo Route::_('index.php?option=com_businessdirectory&view=companies'); ?>" method="get" class="mb-4">
++        <div class="row g-2 align-items-end">
++            <div class="col-md-6">
++                <label for="filter-search" class="form-label"><?php echo Text::_('JSEARCH_FILTER'); ?></label>
++                <input type="text" name="filter-search" id="filter-search" value="<?php echo htmlspecialchars($search); ?>" class="form-control" placeholder="<?php echo Text::_('COM_BUSINESSDIRECTORY_FILTER_SEARCH_PLACEHOLDER'); ?>">
++            </div>
++            <div class="col-md-4">
++                <label for="filter-category" class="form-label"><?php echo Text::_('COM_BUSINESSDIRECTORY_CATEGORY_LABEL'); ?></label>
++                <?php echo HTMLHelper::_('select.genericlist', $categoryOptions, 'filter-category', ['list.attr' => 'class="form-select" id="filter-category"', 'list.select' => $category], 'value', 'text'); ?>
++            </div>
++            <div class="col-md-2">
++                <button type="submit" class="btn btn-primary w-100"><?php echo Text::_('JSEARCH_FILTER_SUBMIT'); ?></button>
++            </div>
++        </div>
++    </form>
++
++    <?php if (!$this->items) : ?>
++        <div class="alert alert-info"><?php echo Text::_('COM_BUSINESSDIRECTORY_NO_COMPANIES'); ?></div>
++    <?php else : ?>
++        <div class="row row-cols-1 row-cols-md-2 g-4">
++            <?php foreach ($this->items as $item) :
++                $companyLink = Route::_('index.php?option=com_businessdirectory&view=company&id=' . (int) $item->id);
++                $rating = $item->rating_count ? round($item->rating_total / $item->rating_count, 1) : null;
++            ?>
++                <div class="col">
++                    <div class="card h-100">
++                        <?php if (!empty($item->logo)) : ?>
++                            <img src="<?php echo htmlspecialchars($item->logo); ?>" class="card-img-top" alt="<?php echo htmlspecialchars($item->name); ?>">
++                        <?php endif; ?>
++                        <div class="card-body">
++                            <?php if ($item->featured) : ?>
++                                <span class="badge bg-success float-end"><?php echo Text::_('COM_BUSINESSDIRECTORY_FEATURED_BADGE'); ?></span>
++                            <?php endif; ?>
++                            <h3 class="h5">
++                                <a href="<?php echo $companyLink; ?>" class="stretched-link text-decoration-none">
++                                    <?php echo $this->escape($item->name); ?>
++                                </a>
++                            </h3>
++                            <p class="text-muted mb-2"><?php echo $this->escape($item->city); ?></p>
++                            <?php if ($rating) : ?>
++                                <div class="small text-warning">
++                                    <?php echo Text::_('COM_BUSINESSDIRECTORY_RATING_LABEL'); ?>: <?php echo $rating; ?> / 5
++                                </div>
++                            <?php endif; ?>
++                            <div class="mt-2"><?php echo HTMLHelper::_('string.truncate', strip_tags($item->introtext), 160); ?></div>
++                        </div>
++                    </div>
++                </div>
++            <?php endforeach; ?>
++        </div>
++    <?php endif; ?>
++</div>
+diff --git a/site/src/View/Company/HtmlView.php b/site/src/View/Company/HtmlView.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc90224379e4e163339817b32f16c8219b9eb053
+--- /dev/null
++++ b/site/src/View/Company/HtmlView.php
+@@ -0,0 +1,41 @@
++<?php
++/**
++ * @package     Joomla.Site
++ * @subpackage  com_businessdirectory
++ */
++
++declare(strict_types=1);
++
++namespace Joomla\Component\Businessdirectory\Site\View\Company;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
++
++class HtmlView extends BaseHtmlView
++{
++    protected $item;
++    protected $params;
++
++    public function display($tpl = null)
++    {
++        $this->item = $this->get('Item');
++        $this->params = $this->get('State')->get('params');
++
++        if (!$this->item) {
++            throw new \RuntimeException(Text::_('JGLOBAL_RESOURCE_NOT_FOUND'), 404);
++        }
++
++        if ($errors = $this->get('Errors')) {
++            throw new \RuntimeException(implode('\n', $errors), 500);
++        }
++
++        HTMLHelper::_('stylesheet', 'com_businessdirectory/site.css', ['relative' => true]);
++
++        $title = $this->item->params->get('meta_title', $this->item->name);
++        $this->document->setTitle($title);
++        $this->document->setDescription($this->item->params->get('meta_description', $this->item->introtext));
++
++        parent::display($tpl);
++    }
++}
+diff --git a/site/src/View/Company/tmpl/default.php b/site/src/View/Company/tmpl/default.php
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d50d1413eb485b54e1dbac1c2cf6dd5b64d5c11
+--- /dev/null
++++ b/site/src/View/Company/tmpl/default.php
+@@ -0,0 +1,118 @@
++<?php
++/** @var Joomla\Component\Businessdirectory\Site\View\Company\HtmlView $this */
++
++defined('_JEXEC') or die;
++
++use Joomla\CMS\HTML\HTMLHelper;
++use Joomla\CMS\Language\Text;
++use Joomla\CMS\Router\Route;
++
++$item = $this->item;
++$canReview = (bool) $this->params->get('enable_reviews', 1);
++?>
++<div class="com-businessdirectory-company">
++    <div class="row g-4">
++        <div class="col-lg-8">
++            <article>
++                <header class="mb-3">
++                    <h1 class="h2"><?php echo $this->escape($item->name); ?></h1>
++                    <?php if ($item->rating) : ?>
++                        <div class="text-warning">
++                            <?php echo Text::_('COM_BUSINESSDIRECTORY_RATING_LABEL'); ?>: <?php echo $item->rating; ?> / 5
++                        </div>
++                    <?php endif; ?>
++                    <div class="small text-muted">
++                        <?php echo Text::_('COM_BUSINESSDIRECTORY_CATEGORY_LABEL'); ?>: <?php echo $this->escape($item->category_title); ?>
++                    </div>
++                </header>
++
++                <?php if (!empty($item->logo)) : ?>
++                    <img src="<?php echo htmlspecialchars($item->logo); ?>" class="img-fluid mb-3" alt="<?php echo htmlspecialchars($item->name); ?>">
++                <?php endif; ?>
++
++                <?php if (!empty($item->introtext)) : ?>
++                    <div class="lead mb-3"><?php echo $item->introtext; ?></div>
++                <?php endif; ?>
++
++                <div class="content mb-4">
++                    <?php echo $item->description; ?>
++                </div>
++
++                <?php if ($item->tags) : ?>
++                    <div class="mb-4">
++                        <strong><?php echo Text::_('COM_BUSINESSDIRECTORY_TAGS_LABEL'); ?>:</strong>
++                        <?php foreach ($item->tags as $tag) : ?>
++                            <span class="badge bg-secondary me-1"><?php echo $this->escape($tag); ?></span>
++                        <?php endforeach; ?>
++                    </div>
++                <?php endif; ?>
++            </article>
++
++            <?php if ($item->reviews) : ?>
++                <section class="mt-5">
++                    <h2 class="h4"><?php echo Text::plural('COM_BUSINESSDIRECTORY_REVIEW_COUNT', count($item->reviews)); ?></h2>
++                    <?php foreach ($item->reviews as $review) : ?>
++                        <div class="border rounded p-3 mb-3">
++                            <div class="d-flex justify-content-between">
++                                <strong><?php echo htmlspecialchars($review->title); ?></strong>
++                                <span class="text-warning"><?php echo (int) $review->rating; ?>/5</span>
++                            </div>
++                            <div class="text-muted small mb-2">
++                                <?php echo HTMLHelper::_('date', $review->created, Text::_('DATE_FORMAT_LC2')); ?>
++                            </div>
++                            <div><?php echo nl2br(htmlspecialchars($review->body)); ?></div>
++                        </div>
++                    <?php endforeach; ?>
++                </section>
++            <?php endif; ?>
++
++            <?php if ($canReview) : ?>
++                <section class="mt-5">
++                    <h2 class="h4"><?php echo Text::_('COM_BUSINESSDIRECTORY_WRITE_REVIEW'); ?></h2>
++                    <form action="<?php echo Route::_('index.php?option=com_businessdirectory&task=company.rate&id=' . (int) $item->id); ?>" method="post" class="needs-validation" novalidate>
++                        <div class="mb-3">
++                            <label for="review-rating" class="form-label"><?php echo Text::_('COM_BUSINESSDIRECTORY_REVIEW_RATING'); ?></label>
++                            <select class="form-select" id="review-rating" name="rating" required>
++                                <option value="">---</option>
++                                <?php for ($i = 1; $i <= 5; $i++) : ?>
++                                    <option value="<?php echo $i; ?>"><?php echo $i; ?></option>
++                                <?php endfor; ?>
++                            </select>
++                        </div>
++                        <div class="mb-3">
++                            <label for="review-title" class="form-label"><?php echo Text::_('COM_BUSINESSDIRECTORY_REVIEW_TITLE'); ?></label>
++                            <input type="text" class="form-control" id="review-title" name="title" required>
++                        </div>
++                        <div class="mb-3">
++                            <label for="review-body" class="form-label"><?php echo Text::_('COM_BUSINESSDIRECTORY_REVIEW_BODY'); ?></label>
++                            <textarea class="form-control" id="review-body" name="body" rows="4"></textarea>
++                        </div>
++                        <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_BUSINESSDIRECTORY_SUBMIT_REVIEW'); ?></button>
++                        <?php echo HTMLHelper::_('form.token'); ?>
++                    </form>
++                </section>
++            <?php endif; ?>
++        </div>
++        <div class="col-lg-4">
++            <aside class="card">
++                <div class="card-body">
++                    <h2 class="h5"><?php echo Text::_('COM_BUSINESSDIRECTORY_CONTACT_WEBSITE'); ?></h2>
++                    <ul class="list-unstyled mb-0">
++                        <?php if (!empty($item->contact_email)) : ?>
++                            <li><strong><?php echo Text::_('COM_BUSINESSDIRECTORY_CONTACT_EMAIL'); ?>:</strong> <a href="mailto:<?php echo htmlspecialchars($item->contact_email); ?>"><?php echo htmlspecialchars($item->contact_email); ?></a></li>
++                        <?php endif; ?>
++                        <?php if (!empty($item->contact_phone)) : ?>
++                            <li><strong><?php echo Text::_('COM_BUSINESSDIRECTORY_CONTACT_PHONE'); ?>:</strong> <?php echo htmlspecialchars($item->contact_phone); ?></li>
++                        <?php endif; ?>
++                        <?php if (!empty($item->website)) : ?>
++                            <li><strong><?php echo Text::_('COM_BUSINESSDIRECTORY_CONTACT_WEBSITE'); ?>:</strong> <a href="<?php echo htmlspecialchars($item->website); ?>" target="_blank" rel="noopener"><?php echo htmlspecialchars($item->website); ?></a></li>
++                        <?php endif; ?>
++                        <?php if (!empty($item->address)) : ?>
++                            <li class="mt-3"><strong><?php echo Text::_('COM_BUSINESSDIRECTORY_ADDRESS_LABEL'); ?>:</strong><br><?php echo nl2br(htmlspecialchars($item->address)); ?><br><?php echo htmlspecialchars($item->postal_code . ' ' . $item->city); ?><br><?php echo htmlspecialchars($item->country); ?></li>
++                        <?php endif; ?>
++                    </ul>
++                </div>
++            </aside>
++        </div>
++    </div>
++</div>
+ 
+EOF
+)
